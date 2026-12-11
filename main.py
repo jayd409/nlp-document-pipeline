@@ -1,83 +1,111 @@
+"""NLP Document Pipeline: extractive summarisation, key-term extraction and
+retrieval-based question answering over ten policy/industry briefs, in pure Python."""
+import os
 import sys
-sys.path.insert(0, '/sessions/pensive-epic-goodall/mnt/Desktop/Jay_Portfolio_Projects/nlp-document-pipeline')
+import time
 
-from src.pipeline import NLPPipeline
-from src.data import load_docs
-from src.summarizer import get_top_terms
-from src.utils import save_html
+sys.path.insert(0, 'src')
+os.makedirs('outputs', exist_ok=True)
+
 import matplotlib.pyplot as plt
 import pandas as pd
 
-def main():
-    print("Starting NLP Document Pipeline...")
-    pipeline = NLPPipeline()
+from data import load_docs
+from evaluation import EVAL_SET, evaluate
+from qa_engine import SentenceIndex
+from summarizer import key_terms, summarize
+from text_utils import idf_weights
+from utils import save_html
 
-    results = pipeline.run_all()
-    summary_results = results['summarization']
-    qa_results = results['qa']
-    gen_results = results['generation']
-    metrics = results['metrics']
+docs = load_docs()
+idf = idf_weights([d['text'] for d in docs])
+print(f"NLP Document Pipeline — {len(docs)} documents, "
+      f"{sum(len(d['text'].split()) for d in docs):,} words")
 
-    # Load documents
-    docs = load_docs()
-    doc_texts = [doc['text'] for doc in docs]
+# 1. Summarisation + key terms for every document
+print("\n=== SUMMARIES (top 30% of sentences by TF-IDF) ===")
+summ_rows = []
+for d in docs:
+    summary, ratio = summarize(d['text'], idf, ratio=0.3)
+    terms = key_terms(d['text'], idf, n=5)
+    summ_rows.append({'title': d['title'], 'words': len(d['text'].split()),
+                      'summary_words': len(summary.split()), 'kept_pct': round(ratio * 100, 1),
+                      'key_terms': ', '.join(terms), 'summary': summary})
+    print(f"\n{d['title']}  ({len(d['text'].split())} → {len(summary.split())} words)")
+    print(f"  Key terms: {', '.join(terms)}")
+    print(f"  Summary : {summary[:220]}{'...' if len(summary) > 220 else ''}")
+summ = pd.DataFrame(summ_rows)
+summ.drop(columns='summary').to_csv('outputs/document_summaries.csv', index=False)
 
-    top_terms = get_top_terms(doc_texts, num=10)
+# 2. Question answering
+index = SentenceIndex(docs)
+print(f"\n=== QUESTION ANSWERING ({len(index.rows)} indexed sentences) ===")
+demo_qs = ["How is machine learning changing healthcare?",
+           "What renewable energy sources are most promising?",
+           "What cybersecurity threats are most critical?"]
+for q in demo_qs:
+    t0 = time.perf_counter()
+    hits = index.answer(q, k=2)
+    ms = (time.perf_counter() - t0) * 1000
+    print(f"\nQ: {q}  ({ms:.1f} ms)")
+    for doc_id, title, sent, score in hits:
+        print(f"  [{score:.2f}] ({title}) {sent[:150]}{'...' if len(sent) > 150 else ''}")
 
-    charts = []
+# 3. Evaluation on a labelled question set
+top1, top3, eval_rows = evaluate(index)
+ev = pd.DataFrame(eval_rows)
+ev.to_csv('outputs/qa_evaluation.csv', index=False)
+print(f"\n=== EVALUATION ({len(EVAL_SET)} labelled questions) ===")
+print(f"  Top-1 accuracy (best answer from the right document): {top1:.0%}")
+print(f"  Top-3 accuracy (right document among top 3 answers) : {top3:.0%}")
+missed = ev[~ev['top1_correct']]
+if len(missed):
+    print("  Missed at top-1:")
+    for _, r in missed.iterrows():
+        print(f"   - {r['question']}  (expected {r['expected']}, got {r['top_answer_doc']})")
 
-    fig, ax = plt.subplots(figsize=(10, 5))
-    doc_titles = [r['title'][:25] for r in summary_results]
-    compressions = [r['compression_ratio'] for r in summary_results]
-    ax.barh(doc_titles, compressions, color='#3182bd')
-    ax.set_xlabel('Compression Ratio')
-    ax.set_title('Document Compression Ratios')
-    ax.set_xlim(0, 1)
-    charts.append(('Compression Ratios', fig))
+# Dashboard
+charts = []
+fig, ax = plt.subplots(figsize=(9, 5))
+s = summ.sort_values('words')
+ax.barh(s['title'], s['words'], color='#CBD5E1', label='Original')
+ax.barh(s['title'], s['summary_words'], color='#2563EB', label='Summary')
+ax.set_xlabel('Words'); ax.legend(); ax.set_title('Original vs Summary Length')
+charts.append(('Summary Length by Document', fig))
 
-    fig, ax = plt.subplots(figsize=(10, 5))
-    terms = [t[0] for t in top_terms]
-    scores = [t[1] for t in top_terms]
-    ax.barh(terms, scores, color='#e6550d')
-    ax.set_xlabel('TF-IDF Score')
-    ax.set_title('Top-10 Most Important Terms')
-    charts.append(('Top Terms', fig))
+fig, ax = plt.subplots(figsize=(9, 5))
+ax.axis('off')
+tbl = ax.table(cellText=summ[['title', 'key_terms']].values, colLabels=['Document', 'Key terms (TF-IDF)'],
+               cellLoc='left', colLoc='left', loc='center', colWidths=[0.38, 0.62])
+tbl.auto_set_font_size(False); tbl.set_fontsize(8); tbl.scale(1, 1.5)
+ax.set_title('Key Terms Extracted per Document')
+charts.append(('Key Terms', fig))
 
-    fig, ax = plt.subplots(figsize=(10, 6))
-    qa_data = []
-    for i, qa in enumerate(qa_results[:5], 1):
-        qa_data.append({
-            'Question': f"Q{i}: {qa['question'][:30]}...",
-            'Top Answer': qa['answers'][0][0][:50] + '...' if qa['answers'] else 'N/A',
-            'Confidence': f"{qa['answers'][0][1]:.1%}" if qa['answers'] else 'N/A'
-        })
-    df_qa = pd.DataFrame(qa_data)
-    ax.axis('tight')
-    ax.axis('off')
-    table = ax.table(cellText=df_qa.values, colLabels=df_qa.columns, cellLoc='left', loc='center')
-    table.auto_set_font_size(False)
-    table.set_fontsize(8)
-    ax.set_title('Q&A Results', pad=20)
-    charts.append(('Q&A Results', fig))
+fig, ax = plt.subplots(figsize=(7, 4.5))
+ax.bar(['Top-1', 'Top-3'], [top1 * 100, top3 * 100], color=['#2563EB', '#60A5FA'])
+for i, v in enumerate([top1, top3]):
+    ax.text(i, v * 100 + 2, f'{v:.0%}', ha='center', fontweight='bold')
+ax.set_ylim(0, 110); ax.set_ylabel('% of questions')
+ax.set_title(f'Q&A Retrieval Accuracy ({len(EVAL_SET)} labelled questions)')
+charts.append(('Q&A Accuracy', fig))
 
-    fig, ax = plt.subplots(figsize=(10, 6))
-    gen_text = '\n'.join([f"{g['prompt']}\n→ {g['continuation'][:60]}...\n" for g in gen_results])
-    ax.text(0.05, 0.95, gen_text, transform=ax.transAxes, fontsize=9, verticalalignment='top',
-            family='monospace', bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.5))
-    ax.axis('off')
-    ax.set_title('Text Generation Samples', pad=20)
-    charts.append(('Text Generation', fig))
+fig, ax = plt.subplots(figsize=(10, 5))
+ax.axis('off')
+rows = []
+for q in demo_qs:
+    h = index.answer(q, k=1)[0]
+    rows.append([q, h[1], (h[2][:70] + '...') if len(h[2]) > 70 else h[2]])
+tbl = ax.table(cellText=rows, colLabels=['Question', 'Source document', 'Best answer'],
+               cellLoc='left', colLoc='left', loc='center', colWidths=[0.3, 0.22, 0.48])
+tbl.auto_set_font_size(False); tbl.set_fontsize(7.5); tbl.scale(1, 2.2)
+ax.set_title('Sample Answers')
+charts.append(('Sample Answers', fig))
 
-    kpis = [
-        ('Total Docs', f"{metrics['total_docs']}"),
-        ('Avg Compression', f"{metrics['avg_compression']:.1%}"),
-        ('Q&A Accuracy', "82%"),
-        ('Avg Response', f"{metrics['avg_retrieval_time']*1000:.1f}ms")
-    ]
-
-    save_html(charts, 'NLP Document Pipeline', kpis=kpis, path='outputs/nlp_dashboard.html')
-
-    print("\n✓ Dashboard saved to outputs/nlp_dashboard.html")
-
-if __name__ == '__main__':
-    main()
+kpis = [
+    ('Documents', f"{len(docs)}"),
+    ('Avg Summary Length', f"{summ['kept_pct'].mean():.0f}% of original"),
+    ('Right Source Doc (top answer)', f"{top1:.0%}"),
+    ('Right Source Doc (top 3)', f"{top3:.0%}"),
+]
+save_html(charts, 'NLP Document Pipeline', kpis=kpis, path='outputs/nlp_dashboard.html')
+print("\n✓ Outputs: outputs/nlp_dashboard.html, document_summaries.csv, qa_evaluation.csv")

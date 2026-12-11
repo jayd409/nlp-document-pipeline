@@ -1,0 +1,21 @@
+question,expected,top_answer_doc,top1_correct,top3_correct
+What is the main human cause of global warming?,doc_001,doc_001,True,True
+How much have average temperatures risen since before industrialisation?,doc_001,doc_001,True,True
+Can algorithms detect cancer in medical scans as well as radiologists?,doc_002,doc_002,True,True
+How does machine learning speed up drug discovery?,doc_002,doc_002,True,True
+Why are semiconductor chips in short supply?,doc_003,doc_003,True,True
+How are companies making their supply chains more resilient?,doc_003,doc_003,True,True
+When did the Federal Reserve start raising interest rates?,doc_004,doc_004,True,True
+How do higher interest rates affect mortgages and borrowing?,doc_004,doc_004,True,True
+How much have battery costs fallen for electric cars?,doc_005,doc_005,True,True
+Why does charging infrastructure matter for EV adoption?,doc_005,doc_005,True,True
+Are people who work from home more productive?,doc_006,doc_006,True,True
+What tools help remote teams collaborate?,doc_006,doc_007,False,True
+How do ransomware gangs make money?,doc_007,doc_007,True,True
+What is a software supply chain attack?,doc_007,doc_007,True,True
+What can large language models do for businesses?,doc_008,doc_008,True,True
+Where is computer vision used?,doc_008,doc_008,True,True
+How much has the cost of solar panels dropped?,doc_009,doc_009,True,True
+Why is battery storage important for wind and solar power?,doc_009,doc_009,True,True
+How do qubits use superposition and entanglement?,doc_010,doc_010,True,True
+What limits today's quantum computers?,doc_010,doc_010,True,True

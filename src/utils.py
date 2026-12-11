@@ -41,7 +41,7 @@ body{{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgro
 .card img{{width:100%;height:auto}}
 </style></head>
 <body>
-<div class="header"><h1>{title}</h1><p>NLP Pipeline — Summarization · Q&A · Text Generation</p></div>
+<div class="header"><h1>{title}</h1><p>NLP Pipeline — Summarisation · Key terms · Question answering</p></div>
 {kpi_html}
 <div class="grid">{cards}</div>
 </body></html>"""
